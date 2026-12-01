@@ -5,6 +5,14 @@
 What changed in each version of Bots, newest first, and what to do after upgrading. Bots tells you when a new
 version is out ([Updates](README.en.md#updates)).
 
+## Unreleased
+
+- **The page no longer shows an MCP app's key.** Only chat app tokens were masked as `••••••••`; an API key for Tavily, Stripe, GitHub and the like travelled to the page as written, and so did a custom MCP server's `env` / `headers`. All of them are masked now, and saving keeps the stored value: opening the Apps tab and saving no longer wipes a key — type a new one to change it.
+- **A task that ends always frees its worker slot.** Only some paths freed one; miss one and the queue stops for good once the four slots are held. A slot is now freed the moment its task ends, and the five-minute sweep drops slots whose task is gone.
+- **The task queue is first in, first out.** A task put back in the queue goes to the end instead of jumping ahead; the queue time is kept in `tickets.json`, so a restart keeps the order.
+- **A task stuck in the queue is noticed.** One that has a free slot and still has not started after 20 minutes is handed over again by the watchdog; a full queue is ordinary waiting and no longer looks like a fault.
+- **Memory refuses a credential written as “password: …” or “密钥：…”.** Only fixed prefixes (`sk-`, `ghp_`, …) were refused before, so a password went into the notes and the prompt; `Authorization: Bearer …`, `password:` / `api_key =` / `client secret:`, the Chinese 密码·密钥·令牌·私钥 and GitLab's `glpat-` are refused too.
+
 ## 0.21.0 — 2026-11-29
 
 - **Scheduled tasks and batches of tasks can now run with automatic tool approval.** The switch is off by default. Open the profile of the team member doing the work, turn on **Approvals → Approve tools automatically**, and save. This covers that member’s main conversation, threads and assigned tasks, including those already open. Turn it off to be asked again the next time a tool needs approval.
