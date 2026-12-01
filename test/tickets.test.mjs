@@ -373,6 +373,25 @@ test('list filters by bot, stage, open and archived, newest first; open() is the
   assert.equal(tickets.get(undefined), undefined);
 });
 
+test('the queue is first in, first out: a ticket put back waits behind those queued before it', () => {
+  const { dir, now, tickets } = fresh();
+  const a = tickets.create({ text: 'A', botId: 'bot-a' });
+  const b = tickets.create({ text: 'B', botId: 'bot-a' });
+  const c = tickets.create({ text: 'C', botId: 'bot-a' });
+  assert.deepEqual(tickets.open().map((t) => t.title), ['A', 'B', 'C']);
+  assert.equal(a.queuedAt, a.createdAt, 'a new ticket is queued when it is made');
+  // B starts, then has to wait again: it goes to the end, behind A and C.
+  tickets.start(b.id);
+  tickets.patch(b.id, { startedAt: undefined });
+  assert.deepEqual(tickets.open().map((t) => t.title), ['A', 'C', 'B']);
+  // A plain change does not move a ticket in the queue.
+  tickets.patch(c.id, { title: 'C again' });
+  assert.deepEqual(tickets.open().map((t) => t.title), ['A', 'C again', 'B']);
+  // The file keeps the place: reopening the store reads the same queue.
+  const again = createTickets(dir, { now });
+  assert.deepEqual(again.open().map((t) => t.title), ['A', 'C again', 'B']);
+});
+
 test('patch sets fields as given, removes undefined ones, keeps the id and clamps the title', () => {
   const { tickets } = fresh();
   const t = tickets.create({ text: 'Patch me', botId: 'bot-b' });
