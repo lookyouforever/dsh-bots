@@ -3131,11 +3131,18 @@ export function apply(ctx, config, deps = {}) {
     // A slot whose ticket is gone (pruned, or ended somewhere this process did not see) is nobody's.
     if (slots.retain(new Set(open.map((t) => t.id))).length > 0) void pump();
     const items = [];
+    // A queued ticket that should have started by now is a fault only while a slot is free.
+    const slotFree = slots.count() < slots.max();
     for (const t of open) {
-      // A ticket whose messages wait for a slot is `queued`: it is not judged until it has one. One
-      // waiting for the person's answer to its question is not quiet either.
+      // A ticket waiting for a slot is `queued`: judged only when a slot is free and it still has not
+      // started. One waiting for the person's answer to its question is not quiet either.
       const stage = stageOf(t);
-      if (stage !== 'working' || askingIn(t.sessionId)) continue;
+      if (askingIn(t.sessionId)) continue;
+      if (stage === 'queued') {
+        items.push({ ticket: t, stage, agentStatus: 'idle', backgroundJobs: 0, slotFree });
+        continue;
+      }
+      if (stage !== 'working') continue;
       const status = agentStatusOf(t.sessionId);
       // A sub-task still working (or waiting for a slot) is this ticket's background work too: it waits for its report.
       const children = tickets.children(t.id).filter((c) => ['working', 'queued'].includes(stageOf(c))).length;
@@ -3145,6 +3152,13 @@ export function apply(ctx, config, deps = {}) {
       const t = tickets.get(action.ticketId);
       if (!t || t.ended) continue;
       try {
+        if (action.kind === 'start') {
+          // It waited for a free slot the whole time and the free slot was never handed to it: the
+          // hand-over was lost (a launch that failed, a pump that never ran). Pump again, quietly.
+          ctx.logger?.info?.(`bots: task ${t.id} was queued for ${action.quietMinutes} minutes with a free slot; pumping the queue again`);
+          void pump();
+          continue;
+        }
         if (action.kind === 'nudge') {
           tickets.patch(t.id, { nudgedAt: now });
           await toTicket(t, { content: [{ type: 'text', text: nudgeText(t) }], source: sourceFrom(t.requester), key: `nudge:${t.id}:${now}` });

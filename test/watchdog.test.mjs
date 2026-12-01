@@ -138,6 +138,25 @@ test('the watchdog leaves busy, offline and non-working tickets alone', () => {
   assert.deepEqual(checkTickets(undefined, rules, NOW), []);
 });
 
+test('a ticket queued past the deadline while a slot is free is handed over again', () => {
+  const rules = { stallMinutes: 20 };
+  const queued = (min, over = {}) => ({ ticket: { id: 't1', createdAt: ago(min), queuedAt: ago(min), reports: [] }, stage: 'queued', agentStatus: 'idle', ...over });
+  // No free slot: the queue is simply full, which is ordinary capacity.
+  assert.deepEqual(checkTickets([queued(90, { slotFree: false })], rules, NOW), []);
+  assert.deepEqual(checkTickets([queued(90)], rules, NOW), [], 'a missing slotFree is not a free slot');
+  // A free slot the whole time: it should have started.
+  assert.deepEqual(checkTickets([queued(20, { slotFree: true })], rules, NOW), [{ kind: 'start', ticketId: 't1', quietMinutes: 20 }]);
+  assert.deepEqual(checkTickets([queued(19, { slotFree: true })], rules, NOW), [], 'not yet');
+  // Its queuedAt counts, not when it was first made: put back in the queue, it has time again.
+  const requeued = { ticket: { id: 't1', createdAt: ago(120), queuedAt: ago(2), reports: [] }, stage: 'queued', agentStatus: 'idle', slotFree: true };
+  assert.deepEqual(checkTickets([requeued], rules, NOW), []);
+  // Ended or archived ones are left alone even then.
+  const ended = { ticket: { id: 't1', createdAt: ago(90), queuedAt: ago(90), ended: { at: ago(1), by: 'user', outcome: 'stopped' } }, stage: 'queued', slotFree: true };
+  assert.deepEqual(checkTickets([ended], rules, NOW), []);
+  const archived = { ticket: { id: 't1', createdAt: ago(90), queuedAt: ago(90), archivedAt: ago(1) }, stage: 'queued', slotFree: true };
+  assert.deepEqual(checkTickets([archived], rules, NOW), []);
+});
+
 test('a checked ticket that still does not report is marked stalled', () => {
   const rules = { stallMinutes: 20 };
   // Nudged 10 minutes ago, the worker ran (events) but did not report: wait.

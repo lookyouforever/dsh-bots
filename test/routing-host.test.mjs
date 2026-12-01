@@ -1223,6 +1223,32 @@ test('a task that ended frees its slot and starts whatever waited for it, whoeve
   env.dispose();
 });
 
+test('a task left in the queue while a slot was free is handed over by the sweep', async () => {
+  const clock = { t: Date.now() };
+  const env = boot({ now: () => clock.t });
+  const { h, api, call } = env;
+  api.store.save({ name: 'Forge' });
+  await api.routes.settings.post({ patch: { tickets: { maxWorking: 2 } } });
+  const sid = await api.userSend(api.store.find('atlas'), 'One thing');
+  await h.step(sid);
+  // Both slots held by work this process does not track, so the new task has to wait.
+  api.slots.acquire('tbusy0000');
+  api.slots.acquire('tbusy0001');
+  const t = (await call('bot_send_message', { to: '@forge', text: 'Do the thing' }, sid)).ticket.id;
+  assert.equal(api.tickets.get(t).startedAt, undefined);
+  assert.equal(api.slots.holds(t), false);
+  // A slot frees without the queue being pumped: the hand-over was lost, the task just sits there.
+  api.slots.release('tbusy0000');
+  api.slots.release('tbusy0001');
+  clock.t += 21 * 60_000;
+  await api.watch(clock.t);
+  await api.pump();
+  await settle();
+  assert.ok(api.tickets.get(t).startedAt, 'the sweep pumped the queue and it started');
+  assert.equal(api.slots.holds(t), true);
+  env.dispose();
+});
+
 test('a full house: a bot\'s message to a started task waits for a slot (in order, kept over a restart); a person\'s takes the extra one', async () => {
   const env = boot();
   const { h, api, call, home } = env;
