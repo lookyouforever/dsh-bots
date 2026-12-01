@@ -592,3 +592,14 @@ test('worker slots: max at once, one more for a person’s message, idempotent p
   assert.equal(createSlots('x').max(), 4);
   assert.equal(createSlots(2.7).max(), 2);
 });
+
+test('slots: retain keeps the open tickets only, and says what it freed', () => {
+  const slots = createSlots(3);
+  for (const id of ['t1', 't2', 't3']) assert.equal(slots.acquire(id), true);
+  assert.deepEqual(slots.retain(new Set(['t2'])), ['t1', 't3'], 'the slots of tickets that are gone go');
+  assert.deepEqual([slots.count(), slots.holds('t2')], [1, true]);
+  assert.deepEqual(slots.retain(['t2']), [], 'nothing left to free');
+  assert.deepEqual(slots.retain([]), ['t2'], 'an empty set frees everything');
+  assert.equal(slots.count(), 0);
+  assert.equal(slots.acquire('t4'), true, 'and the freed room is usable again');
+});

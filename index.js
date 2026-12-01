@@ -2199,6 +2199,15 @@ export function apply(ctx, config, deps = {}) {
       ctx.logger?.debug?.(`bots: a need's status: ${error?.message ?? error}`);
     }
   });
+
+  // A task that has ended holds no worker slot, whichever way it ended (a worker's done report, the
+  // person's stop, the requester's close, a stall, the upkeep's archive): free it here rather than
+  // trusting every call site to remember, and start whatever waited for it.
+  tickets.onChange((t) => {
+    if (!t?.ended || !slots.holds(t.id)) return;
+    slots.release(t.id);
+    void pump();
+  });
   /** Needs the dispatcher may add to: open ones, and ones that settled in the last day (a change to a result). */
   function openNeedsOf(bot) {
     const since = nowMs() - 24 * 3600_000;
@@ -3119,6 +3128,8 @@ export function apply(ctx, config, deps = {}) {
   async function watch(now = nowMs()) {
     const stallMinutes = settings.get().tickets.stallMinutes;
     const open = tickets.open();
+    // A slot whose ticket is gone (pruned, or ended somewhere this process did not see) is nobody's.
+    if (slots.retain(new Set(open.map((t) => t.id))).length > 0) void pump();
     const items = [];
     for (const t of open) {
       // A ticket whose messages wait for a slot is `queued`: it is not judged until it has one. One

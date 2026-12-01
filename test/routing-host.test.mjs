@@ -1201,6 +1201,28 @@ test('a queued task stopped while the queue starts others never starts, and keep
   env.dispose();
 });
 
+test('a task that ended frees its slot and starts whatever waited for it, whoever ended it', async () => {
+  const env = boot();
+  const { h, api, call } = env;
+  api.store.save({ name: 'Forge' });
+  api.store.save({ name: 'Scout' });
+  await api.routes.settings.post({ patch: { tickets: { maxWorking: 1 } } });
+  const sid = await api.userSend(api.store.find('atlas'), 'Two things');
+  await h.step(sid);
+  const open = async (to, text) => (await call('bot_send_message', { to, text }, sid)).ticket.id;
+  const t1 = await open('@forge', 'one');
+  const t2 = await open('@scout', 'two');
+  assert.deepEqual([api.slots.holds(t1), api.tickets.get(t2).startedAt], [true, undefined]);
+  // Ended outside the usual paths (a direct store call): the slot still goes, and the queue moves.
+  api.tickets.end(t1, { by: 'user', outcome: 'stopped' });
+  await api.pump();
+  await settle();
+  assert.equal(api.slots.holds(t1), false, 'the ended task keeps no slot');
+  assert.ok(api.tickets.get(t2).startedAt, 'the queued task started');
+  assert.equal(api.slots.holds(t2), true);
+  env.dispose();
+});
+
 test('a full house: a bot\'s message to a started task waits for a slot (in order, kept over a restart); a person\'s takes the extra one', async () => {
   const env = boot();
   const { h, api, call, home } = env;
