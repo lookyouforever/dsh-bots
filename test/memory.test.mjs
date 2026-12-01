@@ -52,6 +52,28 @@ test('secrets never become notes, and the cap drops the oldest machine notes fir
   assert.ok(!capped.notes.some((n) => n.id === 'n-1'));
 });
 
+test('a note that looks like a credential is never stored, in any shape', () => {
+  for (const text of [
+    'key sk-abcdefghijklmnopqrstuvwx',
+    'glpat-abcdefghijklmnopqrstu',
+    'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9',
+    'password: hunter2hunter2',
+    'api_key = "a1b2c3d4e5"',
+    'client secret: s3cr3t-value',
+    '密码：123456789',
+  ]) assert.equal(looksSecret(text), true, text);
+  for (const text of [
+    'The API lives at api.example.com',
+    'a token of appreciation',
+    'password policy is in the handbook',
+    'we rotated the key yesterday',
+    'asked about bearer tokens in the design doc',
+  ]) assert.equal(looksSecret(text), false, text);
+  // A remembered password is refused like a key.
+  const r = applyOps([], [{ op: 'add', text: 'database: password: hunter2hunter2' }]);
+  assert.equal(r.notes.length, 0);
+});
+
 test('0.16: a note may have a last day; past it, it is not read and pruning removes it (a pinned one stays)', () => {
   assert.equal(cleanDay(' 2026-11-28 '), '2026-11-28');
   assert.equal(cleanDay('11/28'), '');
