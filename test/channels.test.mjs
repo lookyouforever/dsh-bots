@@ -56,20 +56,39 @@ test('the gallery has Telegram and Discord as chat channels, not MCP servers', (
   assert.equal(channelIssue({ template: 'telegram', values: { token: 'x' } }, entries.find((x) => x.id === 'telegram')), '');
 });
 
-test('tokens are masked for the page, and a mask sent back keeps the stored token', () => {
+test('every credential is masked for the page, and a mask sent back keeps the stored value', () => {
   const entries = catalog();
-  const bot = { id: 'b', apps: [{ id: 'a1', template: 'telegram', values: { token: TOKEN } }, { id: 'a2', template: 'tavily', values: { TAVILY_API_KEY: 'k' } }] };
+  const bot = {
+    id: 'b',
+    apps: [
+      { id: 'a1', template: 'telegram', values: { token: TOKEN } },
+      { id: 'a2', template: 'tavily', values: { TAVILY_API_KEY: 'tvly-key' } },
+      { id: 'a3', template: 'mcp-http', serverName: 'remote', values: {}, config: { url: 'https://example.com/mcp', headers: { Authorization: 'Bearer abcdef', 'X-Title': 'mine' }, env: {} } },
+      { id: 'a4', template: 'mcp-stdio', serverName: 'tools', values: {}, config: { command: 'npx', args: [], env: { OPENAI_API_KEY: 'sk-live', DEBUG: '1' }, headers: {} } },
+    ],
+  };
   const masked = maskBot(bot, entries);
-  assert.equal(masked.apps[0].values.token, SECRET_MASK);
-  assert.equal(masked.apps[1].values.TAVILY_API_KEY, 'k', 'other apps are left alone');
+  assert.equal(masked.apps[0].values.token, SECRET_MASK, 'a chat channel token');
+  assert.equal(masked.apps[1].values.TAVILY_API_KEY, SECRET_MASK, 'an MCP app key in values');
+  assert.equal(masked.apps[2].config.headers.Authorization, SECRET_MASK, 'a custom app header');
+  assert.equal(masked.apps[2].config.headers['X-Title'], SECRET_MASK, 'custom headers are credentials by nature');
+  assert.equal(masked.apps[3].config.env.OPENAI_API_KEY, SECRET_MASK, 'a custom app env key');
+  assert.equal(masked.apps[3].config.env.DEBUG, '1', 'a harmless env value stays');
+  for (const secret of [TOKEN, 'tvly-key', 'Bearer abcdef', 'sk-live']) assert.equal(JSON.stringify(masked).includes(secret), false, secret);
   assert.equal(bot.apps[0].values.token, TOKEN, 'the stored bot is not changed');
-  assert.equal(JSON.stringify(masked).includes(TOKEN), false);
+
   const back = unmaskApps(masked.apps, bot.apps, entries);
   assert.equal(back[0].values.token, TOKEN);
+  assert.equal(back[1].values.TAVILY_API_KEY, 'tvly-key');
+  assert.equal(back[2].config.headers.Authorization, 'Bearer abcdef');
+  assert.equal(back[3].config.env.OPENAI_API_KEY, 'sk-live');
+
   const changed = unmaskApps([{ ...masked.apps[0], values: { token: 'new:token' } }], bot.apps, entries);
-  assert.equal(changed[0].values.token, 'new:token');
+  assert.equal(changed[0].values.token, 'new:token', 'a token typed over the mask is kept');
   const fresh = unmaskApps([{ id: 'other', template: 'telegram', values: { token: SECRET_MASK } }], bot.apps, entries);
   assert.equal(fresh[0].values.token, undefined, 'a mask without a stored token is no token');
+  const made = unmaskApps([{ id: 'new', template: 'tavily', values: { TAVILY_API_KEY: SECRET_MASK } }], [], entries);
+  assert.equal(made[0].values.TAVILY_API_KEY, undefined, 'a page-made app never stores a mask');
 });
 
 test('redact removes the token, Telegram URL tokens and Discord-shaped tokens', () => {

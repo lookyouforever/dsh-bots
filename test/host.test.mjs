@@ -7,6 +7,7 @@ import { join } from 'node:path';
 process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'bots-home-'));
 const { apply, mcpConfigOf, templates } = await import('../index.js');
 const { timingFrom, personaText, describeTiming } = await import('../lib/prompt.mjs');
+const { SECRET_MASK } = await import('../lib/channels.mjs');
 
 /** A Harness stand-in: tools, events, agents, sessions, schedule, prompt sections. */
 function fakeHarness() {
@@ -1236,4 +1237,22 @@ test('skills: at most 50 are on at once, the rest kept switched off; at most 200
   assert.deepEqual([full.added, full.skipped], [[], [{ name: 'z', reason: 'full' }]]);
 
   await call('bot_delete', { bot: `@${bot.handle}` });
+});
+
+// --- credentials the page may never see -----------------------------------------------------------
+
+test('the page sees an MCP app key masked, and saving the masked bot back keeps the stored key', async () => {
+  const bot = api.store.save({ name: 'Vault' });
+  const app = { id: 'app-tavily-vault', template: 'tavily', name: 'Tavily', serverName: 'tavily', enabled: true, values: { TAVILY_API_KEY: 'tvly-secret-123456' } };
+  api.routes.save.post({ bot: { id: bot.id, apps: [app] } });
+  assert.equal(api.store.get(bot.id).apps[0].values.TAVILY_API_KEY, 'tvly-secret-123456');
+  const shown = api.state().bots.find((b) => b.id === bot.id).apps[0];
+  assert.equal(shown.values.TAVILY_API_KEY, SECRET_MASK, 'the page gets a mask');
+  assert.equal(JSON.stringify(shown).includes('tvly-secret-123456'), false);
+  // What the page has, saved back unchanged: the stored key stays.
+  api.routes.save.post({ bot: { id: bot.id, apps: [{ ...shown, values: { ...shown.values } }] } });
+  assert.equal(api.store.get(bot.id).apps[0].values.TAVILY_API_KEY, 'tvly-secret-123456');
+  // A key typed over the mask replaces it.
+  api.routes.save.post({ bot: { id: bot.id, apps: [{ ...shown, values: { TAVILY_API_KEY: 'tvly-typed-abcdef' } }] } });
+  assert.equal(api.store.get(bot.id).apps[0].values.TAVILY_API_KEY, 'tvly-typed-abcdef');
 });
